@@ -112,10 +112,6 @@ func parse(r io.Reader) (map[string]string, error) {
 				multilineName = ""  // Reset variable.
 				multilineValue = "" // Reset variable.
 			}
-			if eof {
-				err := errors.New("quotation not closed `" + multilineName + "`")
-				return nil, &Error{Inner: err, Type: "parse", Msg: "line " + strconv.Itoa(current)}
-			}
 		} else {
 			name, rest, err := scanName(line)
 			if err != nil {
@@ -133,6 +129,13 @@ func parse(r io.Reader) (map[string]string, error) {
 				props[name] = val
 			}
 		}
+	}
+	// Reached EOF with an open quotation.
+	// This covers both a multiline value and a single line value
+	// on the last line without a trailing line break.
+	if inSingleQuote || inDoubleQuote {
+		err := errors.New("quotation not closed `" + multilineName + "`")
+		return nil, &Error{Inner: err, Type: "parse", Msg: "line " + strconv.Itoa(current)}
 	}
 	return props, nil
 }
