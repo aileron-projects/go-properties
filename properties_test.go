@@ -2,10 +2,12 @@ package properties_test
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"math"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/aileron-projects/go-properties"
 	"github.com/aileron-projects/go-tester"
@@ -69,6 +71,51 @@ func TestProperties(t *testing.T) {
 		p.Set("writer", "test")
 		w, err := p.GetAs[io.Writer]("writer")
 		tester.AssertEqualErr(t, &properties.Error{Type: "convert"}, err)
+		tester.AssertEqual(t, nil, w)
+	})
+	t.Run("named types", func(t *testing.T) {
+		type myString string
+		type myBool bool
+		type myInt int
+		type myUint8 uint8
+		type myFloat64 float64
+		type myComplex128 complex128
+		p := properties.NewProperties(nil)
+		p.Set("string", "test")
+		p.Set("bool", "true")
+		p.Set("int", "-123")
+		p.Set("uint8", "123")
+		p.Set("float64", "123.45")
+		p.Set("complex128", "123+456i")
+		p.Set("duration", "10")
+		tester.AssertEqual(t, myString("test"), mustGet[myString](p, "string"))
+		tester.AssertEqual(t, myBool(true), mustGet[myBool](p, "bool"))
+		tester.AssertEqual(t, myInt(-123), mustGet[myInt](p, "int"))
+		tester.AssertEqual(t, myUint8(123), mustGet[myUint8](p, "uint8"))
+		tester.AssertEqual(t, myFloat64(123.45), mustGet[myFloat64](p, "float64"))
+		tester.AssertEqual(t, myComplex128(123+456i), mustGet[myComplex128](p, "complex128"))
+		// time.Duration is parsed as int64 (nanoseconds).
+		tester.AssertEqual(t, 10*time.Nanosecond, mustGet[time.Duration](p, "duration"))
+	})
+	t.Run("named type parse error", func(t *testing.T) {
+		type myInt8 int8
+		p := properties.NewProperties(nil)
+		p.Set("duration", "10s")
+		p.Set("int8", "128")
+		d, err := p.GetAs[time.Duration]("duration")
+		tester.AssertEqualErr(t, &properties.Error{Type: "convert"}, err)
+		tester.AssertEqual(t, 0, d)
+		i, err := p.GetAs[myInt8]("int8")
+		tester.AssertEqualErr(t, &properties.Error{Type: "convert"}, err)
+		tester.AssertEqual(t, 0, i)
+	})
+	t.Run("named unsupported type", func(t *testing.T) {
+		type myWriter io.Writer
+		p := properties.NewProperties(nil)
+		p.Set("writer", "test")
+		w, err := p.GetAs[myWriter]("writer")
+		tester.AssertEqualErr(t, &properties.Error{Type: "convert"}, err)
+		tester.AssertEqual(t, true, errors.Is(err, properties.ErrConvert))
 		tester.AssertEqual(t, nil, w)
 	})
 	t.Run("type conversion success", func(t *testing.T) {
