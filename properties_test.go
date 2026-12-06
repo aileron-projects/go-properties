@@ -3,6 +3,8 @@ package properties_test
 import (
 	"bytes"
 	"io"
+	"math"
+	"strconv"
 	"testing"
 
 	"github.com/aileron-projects/go-properties"
@@ -128,6 +130,42 @@ func TestProperties(t *testing.T) {
 			tester.AssertEqualErr(t, properties.ErrNotFound, err)
 			tester.AssertEqual(t, 0, n)
 		}
+	})
+	t.Run("int and uint use platform size", func(t *testing.T) {
+		p := properties.NewProperties(nil)
+		p.Set("int.max", strconv.Itoa(math.MaxInt))
+		p.Set("int.min", strconv.Itoa(math.MinInt))
+		p.Set("uint.max", strconv.FormatUint(math.MaxUint, 10))
+		tester.AssertEqual(t, math.MaxInt, mustGet[int](p, "int.max"))
+		tester.AssertEqual(t, math.MinInt, mustGet[int](p, "int.min"))
+		tester.AssertEqual(t, uint(math.MaxUint), mustGet[uint](p, "uint.max"))
+		if strconv.IntSize == 64 {
+			p.Set("uint.over32", "4294967296")
+			tester.AssertEqual(t, uint64(4294967296), uint64(mustGet[uint](p, "uint.over32")))
+		}
+	})
+	t.Run("int and uint out of range", func(t *testing.T) {
+		p := properties.NewProperties(nil)
+		p.Set("int", "9223372036854775808")
+		p.Set("uint", "18446744073709551616")
+		i, err := p.GetAs[int]("int")
+		tester.AssertEqualErr(t, &properties.Error{Type: "convert"}, err)
+		tester.AssertEqual(t, 0, i)
+		u, err := p.GetAs[uint]("uint")
+		tester.AssertEqualErr(t, &properties.Error{Type: "convert"}, err)
+		tester.AssertEqual(t, 0, u)
+	})
+	t.Run("complex128 keeps float64 precision", func(t *testing.T) {
+		p := properties.NewProperties(nil)
+		p.Set("complex128", "1.0000000001+0.0000000001i")
+		tester.AssertEqual(t, 1.0000000001+0.0000000001i, mustGet[complex128](p, "complex128"))
+	})
+	t.Run("complex64 out of range", func(t *testing.T) {
+		p := properties.NewProperties(nil)
+		p.Set("complex64", "1e300+0i")
+		c, err := p.GetAs[complex64]("complex64")
+		tester.AssertEqualErr(t, &properties.Error{Type: "convert"}, err)
+		tester.AssertEqual(t, 0, c)
 	})
 }
 

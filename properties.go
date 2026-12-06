@@ -103,7 +103,8 @@ func parseString(v string, kind reflect.Kind) (any, error) {
 	case reflect.Bool:
 		return strconv.ParseBool(v)
 	case reflect.Int:
-		return strconv.Atoi(v)
+		vv, err := strconv.ParseInt(v, 10, 0)
+		return int(vv), err
 	case reflect.Int8:
 		vv, err := strconv.ParseInt(v, 10, 8)
 		return int8(vv), err
@@ -117,7 +118,7 @@ func parseString(v string, kind reflect.Kind) (any, error) {
 		vv, err := strconv.ParseInt(v, 10, 64)
 		return vv, err
 	case reflect.Uint:
-		vv, err := strconv.ParseUint(v, 10, 32)
+		vv, err := strconv.ParseUint(v, 10, 0)
 		return uint(vv), err
 	case reflect.Uint8:
 		vv, err := strconv.ParseUint(v, 10, 8)
@@ -138,10 +139,10 @@ func parseString(v string, kind reflect.Kind) (any, error) {
 		vv, err := strconv.ParseFloat(v, 64)
 		return vv, err
 	case reflect.Complex64:
-		vv, err := strconv.ParseComplex(v, 32)
+		vv, err := strconv.ParseComplex(v, 64)
 		return complex64(vv), err
 	case reflect.Complex128:
-		vv, err := strconv.ParseComplex(v, 64)
+		vv, err := strconv.ParseComplex(v, 128)
 		return vv, err
 	}
 	return nil, ErrConvert
