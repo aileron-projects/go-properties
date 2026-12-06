@@ -4,11 +4,9 @@
 
 [![Release](https://img.shields.io/github/v/release/aileron-projects/go-properties?sort=semver)](https://github.com/aileron-projects/go-properties/releases)
 [![Reference](https://pkg.go.dev/badge/github.com/aileron-projects/go-properties.svg)](https://pkg.go.dev/github.com/aileron-projects/go-properties)
-[![DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/aileron-projects/go-properties)
 [![Test](https://github.com/aileron-projects/go-properties/actions/workflows/test.yaml/badge.svg)](https://github.com/aileron-projects/go-properties/actions/workflows/test.yaml)
-
-[![Insights](https://badgen.net/badge/Insights/open%2Fsource%2Finsights/cyan)](https://deps.dev/go/github.com%2Faileron-projects%2Fgo-properties)
-[![Insights](https://badgen.net/badge/Insights/OSS%2FInsight/orange)](https://ossinsight.io/analyze/aileron-projects/go-properties)
+[![Wiki](https://img.shields.io/badge/-DeepWiki-grey?logo=github)](https://deepwiki.com/aileron-projects/go-properties)
+[![Insights](https://img.shields.io/badge/-OSS%20Insights-grey?logo=github)](https://deps.dev/go/github.com%2Faileron-projects%2Fgo-properties)
 
 </div>
 
@@ -16,223 +14,122 @@
 
 **Loading properties files for Go.**
 
-`go-properties` is a lightweight Go library for loading and managing `.properties` configuration files.
-
-Parse Java-style `.properties` files with support for quoting, escaping, multi-line values, and variable references (environment variables and cross-property lookups).
-Includes a trie-based lookup structure and optional autoloading of profile-specific configuration files, inspired by Spring Boot's configuration model.
+Parse Java-style `.properties` files and read values with type conversion.
+Optionally autoload `application.properties` and profile-specific files, inspired by Spring Boot.
 
 ## Features
 
-- Load properties files.
-- Trie tree based property lookup.
-- Autoload properties files.
+- Parser with quoting, escaping, multi-line values, and inline comments
+- `${...}` references to environment variables and other properties
+- Typed lookup with `GetAs[T]` (string, bool, int, uint, float, complex)
+- Autoloading of `application.properties` and `application-${profile}.properties`
 
-## Usages
+## Installation
 
-### Properties file syntax
-
-**Properties key syntax:**
-
-```txt
-# 'a'-'z', 'A'-'Z', '0'-'9', '_', '.', '-', are allowed for keys.
-# Whitespaces are allowed around the seperator '='.
-foo = ok
-foo=ok
-foo_bar=ok
-foo.bar=ok
-foo-bar=ok
+```sh
+go get github.com/aileron-projects/go-properties
 ```
 
-**Single line:**
+Requires Go 1.27 or later (see [go.mod](./go.mod)), as the API uses generic methods.
+
+## Quick start
 
 ```txt
-# Single quotes and double quotes are removed if entire value is enclosed.
-foo=bar          >> bar
-foo="bar"        >> bar
-foo='bar'        >> bar
-foo='b"r'        >> b"r
-foo="b'r"        >> b'r
+# application.properties
+server.port = 8080
+server.tls.cert = /tmp/cert.pem
+debug.enabled = true
 ```
 
-**Multiple lines:**
+```go
+// Load files. Later files override earlier ones.
+m, err := properties.Load("application.properties")
+if err != nil {
+    log.Fatal(err)
+}
+fmt.Println(m["server.port"]) // "8080"
+
+// Wrap the map for typed lookup.
+props := properties.NewProperties(m)
+props.Set("server.listen", "0.0.0.0")
+
+fmt.Println(props.GetAs[int]("server.port"))      // 8080 <nil>
+fmt.Println(props.GetAs[bool]("debug.enabled"))   // true <nil>
+fmt.Println(props.Get("server.listen"))           // 0.0.0.0 <nil>
+```
+
+Use `Parse` or `ParseReader` to parse from `[]byte` or `io.Reader`, and `LoadReaders` to merge multiple readers.
+
+## Properties file syntax
 
 ```txt
-# The "foo" will be "barbaz".
-# Line breaks of LF and CRLF are removed.
-# BOTH single quotes and double quotes can be used to enclose multiple lines.
+# Keys may contain 'a'-'z', 'A'-'Z', '0'-'9', '_', '.', '-'.
+# Whitespace around '=' is allowed.
+foo.bar-baz_1 = value
+
+# Enclosing quotes are removed.
+foo="bar"          >> bar
+foo='b"r'          >> b"r
+
+# Quoted values can span multiple lines. Line breaks are removed.
 foo="
 bar
 baz
-"
+"                  >> barbaz
+
+# '#' starts a comment. Use '\#' for a literal '#'.
+# comment line
+foo=bar # comment  >> bar
+foo=bar\#1         >> bar#1
+
+# '\' escapes ', ", \ and #. Inside quotes, \n, \r and \t become LF, CR and TAB.
+foo=ba\"r          >> ba"r
+foo="ba\nr"        >> ba<LF>r
 ```
 
-**Comments:**
+See [GoDoc of Parse](https://pkg.go.dev/github.com/aileron-projects/go-properties#Parse) for the full rules.
 
-```txt
-# Sharp '#' can be used for commenting.
-# It must not be in the scope of single quotes and double quotes.
-# It must have at least 1 white space before '#' if the comment is inlined.
-# comment            >> Comment is appropriately parsed.
-FOO=BAR # comment    >> Comment is appropriately parsed.
-FOO=BAR# comment     >> '#' is not parsed as comment. It is considered as a part of the value.
-```
+### References
 
-**Escapes:**
+`${name}` is resolved in the following order. If none is found, `${name}` is left as is.
 
-```txt
-# '\\' can be used for escaping characters by following the 3 rules.
-# 1. '\\' always escapes special character of ', ", \\, #
-# 2. '\\' is ignored when it is not in the scope of single quotes or double quotes.
-# 3. '\\'n or "\n" is replaced to LF, '\\'r or "\r" to CR, '\\'t or "\t" to TAB.
-foo=ba\"r      >> ba"r
-foo=ba\'r      >> ba'r
-foo="ba\"r"    >> ba"r
-foo=ba\r       >> bar ('\' is not in a scope of single or double quotes.)
-foo="ba\nr"    >> ba<LF>r (\n is, if in a scope of quotes, converted into a line break.)
-foo="ba\rr"    >> ba<CR>r (\r is, if in a scope of quotes, converted into a carriage return.)
-foo="ba\tr"    >> ba<TAB>r (\t is, if in a scope of quotes, converted into a tab space.)
-```
-
-**Referencing (Environmental variables and other properties):**
-
-```txt
-# Other properties and environmental variables can be referenced by ${} with following steps.
-# 1. Lookup environmental variable.
-# 2. Convert the key to environmental variable and lookup environmental variable.
-# 3. Lookup property.
-# For example, with the following example, value will be resolved by the order of
-# LookupEnv("bar.baz") > LookupEnv(ToEnvName("bar.baz")) > LookupProperty("bar.baz").
-# Here, ToEnvName transforms the key to upper cases and replaces '-' and '.' to '_'.
-FOO=${bar.baz}
-```
-
-### Parse properties
-
-Properties can be parsed with the methods:
-
-- `Parse([]byte) (map[string]string, error)`
-- `ParseReader(io.Reader) (map[string]string, error)`
-
-For example:
-
-```go
-data := `
-server.port = 8080
-server.tls.cert = /tmp/cert.pem
-server.tls.key  = /tmp/key.pem
-`
-props, err := properties.Parse([]byte(data))
-if err != nil {
-    panic(err)
-}
-
-fmt.Println(props["server.port"])     // "8080"
-fmt.Println(props["server.tls.cert"]) // "/tmp/cert.pem"
-fmt.Println(props["server.tls.key"])  // "/tmp/key.pem"
-```
-
-### Get/Set properties
-
-`Properties` type provides useful methods.
-
-- `Set(key string, value any)`: set properties from code
-- `Get(key string) (any, error)`: get properties with a key
-- `GetAs[T any](key string) (T, error)`: get properties as the specified type
-
-Properties can be created from parsed properties in map.
-
-Example:
-
-```go
-data := `
-server.port = 8080
-server.tls.cert = /tmp/cert.pem
-server.tls.key  = /tmp/key.pem
-debug.enabled = true
-`
-
-mapProps, err := properties.Parse([]byte(data))
-if err != nil {
-    panic(err)
-}
-
-// Create a properties.
-props := properties.NewProperties(mapProps)
-
-// Set more properties
-props.Set("server.listen", "0.0.0.0")
-
-// Get properties
-fmt.Println(props.Get("server.listen"))             // "0.0.0.0"
-fmt.Println(props.GetAs[int]("server.port"))        // 8080
-fmt.Println(props.GetAs[string]("server.tls.cert")) // "/tmp/cert.pem"
-fmt.Println(props.GetAs[string]("server.tls.key"))  // "/tmp/key.pem"
-fmt.Println(props.GetAs[bool]("debug.enabled"))     // true
-```
-
-### Autoload properties
-
-`autoload` package provides autoloading of properties files.
-It loads `application.properties` and `application-${profile}.properties` by default.
-The `${profile}` can be set with the environmental variable `PROPERTIES_ACTIVE_PROFILE`.
-
-Example:
-
-```go
-import (
-    "fmt"
-    "github.com/aileron-projects/go-properties/autoload"
-)
-
-func main() {
-    props := autoload.Props
-    fmt.Println(props.GetAs[string]("server.port"))
-    fmt.Println(props.GetAs[string]("server.listen"))
-    fmt.Println(props.GetAs[int]("server.read-timeout"))
-}
-```
-
-Directory and file names can be set from code using the global variables.
-
-```go
-var (
-    PropsDir       = "./"
-    PropsPath      = "application.properties"
-    ProfilePattern = "application-${profile}.properties"
-    Profile        = os.Getenv("PROPERTIES_ACTIVE_PROFILE")
-)
-```
-
-### Referencing environment variables
-
-Environment variables can be referenced by `${...}`.
-If the variable is not set, the `${...}` is left as it is.
-
-`${...}` can be escaped by `\$\{...\}`.
-
-```txt
-reference = ${FOO}
-escaped = \$\{BAR\}
-```
-
-### Referencing other property
-
-Other properties can be referenced with `${...}` like environment variables.
-
-Environment variable `FOO_BAR` is prior to the property `foo.bar` when resolving the references of `${...}`.
+1. Environment variable `name`
+2. Environment variable converted from `name` (upper-cased, `.` and `-` replaced with `_`)
+3. Property `name` defined **earlier** in the same file (or reader)
 
 ```txt
 foo.bar = baz
-reference = ${foo.bar}
+ref1 = ${foo.bar}    >> baz, or the value of $FOO_BAR if set
+ref2 = ${HOME}       >> value of $HOME
+esc = \$\{foo.bar\}  >> ${foo.bar} (escaped)
 ```
+
+## Autoload
+
+Importing the `autoload` package loads properties files from the current directory during package initialization.
+
+```go
+import "github.com/aileron-projects/go-properties/autoload"
+
+func main() {
+    fmt.Println(autoload.Props.GetAs[int]("server.port"))
+}
+```
+
+- `application.properties` is loaded if it exists.
+- If `PROPERTIES_ACTIVE_PROFILE` is set (e.g. `dev`), `application-dev.properties` is also loaded and overrides the values.
+- Missing files are ignored. Invalid files cause a panic.
 
 ## Docs & Examples
 
-- GoDoc: <https://pkg.go.dev/github.com/aileron-projects/go-properties>
-- Examples:
-  - [example_test.go](./example_test.go)
-  - autoloading: [examples/autoloading/](./examples/autoloading/)
+- [GoDoc](https://pkg.go.dev/github.com/aileron-projects/go-properties)
+- [example_test.go](./example_test.go)
+- [examples/autoloading/](./examples/autoloading/): autoload
 
 ## References
 
-- [Externalized Configuration - SpringBoot](https://docs.spring.io/spring-boot/reference/features/external-config.html)
+- [Externalized Configuration - Spring Boot](https://docs.spring.io/spring-boot/reference/features/external-config.html)
+
+## License
+
+[Apache License 2.0](./LICENSE)
