@@ -159,7 +159,6 @@ func scanName(b []byte) (name string, rest []byte, err error) {
 		return "", nil, errors.New("key-value seperator `=` not found")
 	}
 	before = bytes.TrimSpace(before)
-	after = bytes.TrimSpace(after)
 	for _, c := range before {
 		switch {
 		case '0' <= c && c <= '9':
@@ -187,15 +186,27 @@ func scanName(b []byte) (name string, rest []byte, err error) {
 //	"foo"'bar     <-- Quoted value. Single quote is not closed.
 //	"foo"'bar'    <-- Non quoted value. All quotes are closed.
 //	foo#comment   <-- Non quoted value. The '#' is treated as a value.
+//	#foo          <-- Non quoted value. The '#' is treated as a value.
 //	foo #comment  <-- Commented value. Comments are ignored.
-//	#comment      <-- Commented value. Comments are ignored.
+//	 #comment     <-- Commented value. Comments are ignored.
+//
+// Leading white spaces are ignored unless in quotes.
+// The '#' is treated as a comment only when it is preceded by
+// a white space and is not in quotes.
 func scanValue(b []byte, sq, dq bool) (val string, isq, idq bool) {
 	v := make([]byte, 0, len(b))
 	escaped := false
 	inSingleQuote := sq
 	inDoubleQuote := dq
-	for _, c := range b {
+	protected := 0 // v[:protected] is not trimmed before a comment.
+	start := 0
+	if !sq && !dq {
+		start = len(b) - len(bytes.TrimLeft(b, " \t"))
+	}
+	for i := start; i < len(b); i++ {
+		c := b[i]
 		if escaped {
+			protected = len(v) + 1 // The escaped character is always appended below.
 			if c == '\\' || c == '\'' || c == '"' || c == '#' {
 				v = append(v, c)
 				escaped = false
@@ -229,18 +240,21 @@ func scanValue(b []byte, sq, dq bool) (val string, isq, idq bool) {
 				v = append(v, c)
 			} else {
 				inSingleQuote = !inSingleQuote
+				protected = len(v)
 			}
 		case '"':
 			if inSingleQuote {
 				v = append(v, c)
 			} else {
 				inDoubleQuote = !inDoubleQuote
+				protected = len(v)
 			}
 		case '#':
-			if !inSingleQuote && !inDoubleQuote && (len(v) > 1 && v[len(v)-1] == ' ') {
-				v = bytes.TrimRight(v, " ")
+			if !inSingleQuote && !inDoubleQuote && i > 0 && (b[i-1] == ' ' || b[i-1] == '\t') {
+				n := max(protected, len(bytes.TrimRight(v, " \t")))
+				return string(v[:n]), inSingleQuote, inDoubleQuote
 			}
-			return string(v), inSingleQuote, inDoubleQuote
+			v = append(v, c)
 		default:
 			v = append(v, c)
 		}
