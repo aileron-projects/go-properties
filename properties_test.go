@@ -118,6 +118,17 @@ func TestProperties(t *testing.T) {
 		tester.AssertEqualErr(t, properties.ErrNotFound, err)
 		tester.AssertEqual(t, "", c)
 	})
+	t.Run("missing key with existing siblings", func(t *testing.T) {
+		p := properties.NewProperties(map[string]string{"a.b": "1"})
+		for _, key := range []string{"missing", "a.c", "a.b.c", "missing.x"} {
+			v, err := p.Get(key)
+			tester.AssertEqualErr(t, properties.ErrNotFound, err)
+			tester.AssertEqual(t, nil, v)
+			n, err := p.GetAs[int](key)
+			tester.AssertEqualErr(t, properties.ErrNotFound, err)
+			tester.AssertEqual(t, 0, n)
+		}
+	})
 }
 
 func mustGet[T any](p *properties.Properties, key string) T {
