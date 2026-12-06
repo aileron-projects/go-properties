@@ -55,10 +55,11 @@ func (p *Properties) Set(key string, value any) {
 func (p *Properties) Get(key string) (any, error) {
 	node := p.root
 	for seg := range strings.SplitSeq(key, ".") {
-		if len(node.children) == 0 {
+		nn, ok := node.children[seg]
+		if !ok {
 			return nil, ErrNotFound
 		}
-		node = node.children[seg]
+		node = nn
 	}
 	if !node.hasValue {
 		return nil, ErrNotFound
